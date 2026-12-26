@@ -29,8 +29,9 @@ struct CloudAppsView: View {
                         confirm = item
                     } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "app.badge")
-                                .font(.title3).foregroundStyle(.blue)
+                            CloudIcon(path: item.icon, fallback: "app.badge",
+                                      color: .blue, lib: "apps")
+                                .frame(width: 38, height: 38)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(item.name).font(.subheadline.bold()).foregroundStyle(.primary)
                                 Text("\(item.ver) · \(item.desc)")
@@ -56,16 +57,25 @@ struct CloudAppsView: View {
             get: { confirm != nil }, set: { if !$0 { confirm = nil } }
         ), titleVisibility: .visible) {
             if let item = confirm {
-                Button("安装 \(item.name)") {
-                    let target = item
-                    confirm = nil
-                    Task { await install(target) }
+                if item.apk.isEmpty, let url = CloudCatalog.externalURL(item.panUrl) {
+                    Button("打开夸克网盘") {
+                        confirm = nil
+                        UIApplication.shared.open(url)
+                    }
+                } else {
+                    Button("安装 \(item.name)") {
+                        let target = item
+                        confirm = nil
+                        Task { await install(target) }
+                    }
                 }
             }
             Button("取消", role: .cancel) {}
         } message: {
             if let item = confirm {
-                Text("从云端下载并安装到电视。\(item.desc)")
+                Text(item.apk.isEmpty
+                     ? "大包走夸克网盘下载，按提示传到电视安装。\(item.desc)"
+                     : "从云端下载并安装到电视。\(item.desc)")
             }
         }
     }

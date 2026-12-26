@@ -1,5 +1,32 @@
 import SwiftUI
 
+/// 云端官方图标：优先显示官方 PNG，未加载出来时用 SF 符号 + 品牌色兜底
+struct CloudIcon: View {
+    let path: String
+    let fallback: String
+    let color: Color
+    var lib: String = "desktop"
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12).fill(color)
+            if let url = CloudCatalog.iconURL(path, lib: lib) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFit().padding(5)
+                    default:
+                        Image(systemName: fallback).font(.title2).foregroundStyle(.white)
+                    }
+                }
+            } else {
+                Image(systemName: fallback).font(.title2).foregroundStyle(.white)
+            }
+        }
+        .frame(width: 46, height: 46)
+    }
+}
+
 struct HomeView: View {
     @EnvironmentObject private var manager: DeviceManager
     @EnvironmentObject private var state: InstallState
@@ -43,7 +70,7 @@ struct HomeView: View {
                 }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("自动体检选版本，装完设默认桌面、开守护。过程约 1-3 分钟，期间请保持 APP 在前台。")
+                Text("自动体检选版本，装完设默认桌面并开启内置守护。过程约 1-3 分钟，期间请保持 APP 在前台。")
             }
             .sheet(isPresented: $state.showLog) { LogView() }
         }
@@ -167,39 +194,71 @@ struct HomeView: View {
         .padding(.vertical, 30)
     }
 
-    // MARK: - 一键装桌面
+    // MARK: - 一键装桌面（五款，与安卓端同步）
     private var launcherSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("一键装桌面").font(.headline).padding(.horizontal, 4)
+            Text("五款桌面一键装").font(.headline).padding(.horizontal, 4)
 
-            launcherCard(
-                spec: .aerial,
-                icon: "sparkles",
-                color: .blue,
-                title: "一键安装 Aerial 桌面",
-                subtitle: "自动体检选版本，装完设默认、开守护"
-            )
-            launcherCard(
-                spec: .halo,
-                icon: "hexagon",
-                color: .purple,
-                title: "一键安装 Halo 桌面",
-                subtitle: "和上面一样一键装，纯净无广"
-            )
+            ForEach(LauncherSpec.all, id: \.cloudId) { spec in
+                launcherCard(
+                    spec: spec,
+                    icon: spec.icon,
+                    fallback: fallbackIcon(spec.cloudId),
+                    color: cardColor(spec.cloudId),
+                    title: titleOf(spec),
+                    subtitle: subtitleOf(spec)
+                )
+            }
         }
     }
 
-    private func launcherCard(spec: LauncherSpec, icon: String, color: Color,
+    private func fallbackIcon(_ id: String) -> String {
+        switch id {
+        case "aerial": return "sparkles"
+        case "halotv": return "hexagon"
+        case "acplus": return "tv.and.hifispeaker.fill"
+        case "quiettv": return "moon.fill"
+        default: return "gamecontroller.fill"
+        }
+    }
+
+    private func cardColor(_ id: String) -> Color {
+        switch id {
+        case "aerial": return .blue
+        case "halotv": return .purple
+        case "acplus": return .indigo
+        case "quiettv": return .teal
+        default: return .orange
+        }
+    }
+
+    private func titleOf(_ spec: LauncherSpec) -> String {
+        switch spec.cloudId {
+        case "aerial": return "一键安装 Aerial 桌面（推荐）"
+        case "halotv": return "一键安装 Halo 桌面"
+        case "acplus": return "一键安装 AC+ TV 桌面"
+        case "quiettv": return "一键安装 Quiet TV 桌面"
+        default: return "一键安装 GenTV 桌面"
+        }
+    }
+
+    private func subtitleOf(_ spec: LauncherSpec) -> String {
+        switch spec.cloudId {
+        case "aerial": return "自动体检选版本，装完设默认、开守护"
+        case "halotv": return "和上面一样一键装，自动设默认、开守护"
+        case "acplus": return "Apple TV 风格；锁桌面自动切 NoHome 守护版"
+        case "quiettv": return "极简桌面无广告；装完自动设默认并开启内置守护"
+        default: return "无广告桌面带防沉迷；装完自动设默认并开启内置守护"
+        }
+    }
+
+    private func launcherCard(spec: LauncherSpec, icon: String, fallback: String, color: Color,
                               title: String, subtitle: String) -> some View {
         Button {
             confirmInstall = spec
         } label: {
             HStack(spacing: 14) {
-                Image(systemName: icon)
-                    .font(.title2)
-                    .foregroundStyle(.white)
-                    .frame(width: 46, height: 46)
-                    .background(color, in: RoundedRectangle(cornerRadius: 12))
+                CloudIcon(path: icon, fallback: fallback, color: color)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.subheadline.bold()).foregroundStyle(.primary)
                     Text(subtitle).font(.caption).foregroundStyle(.secondary)

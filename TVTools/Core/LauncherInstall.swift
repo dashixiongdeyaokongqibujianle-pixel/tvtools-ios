@@ -1,16 +1,47 @@
 import Foundation
 
-/// 一键装桌面的品牌参数。Aerial 和 Halo（Halo TV）共用同一套命令，只换包名/组件名。
-/// Halo 是 Aerial 二次开发版，类名沿用 app.orchard.tv.*，但包名是 app.halotv.launcher。
+/// 五款桌面的一键安装规格，与安卓端 SPEC_* 保持同步。
+/// 云端 id 规则：\(cloudId)-\(variant)，例如 acplus-guard / quiettv-old / gentv-standard。
 struct LauncherSpec {
-    let cloudId: String        // 云端 id 前缀：aerial / halotv
+    let cloudId: String        // aerial / halotv / acplus / quiettv / gentv
     let brand: String          // 日志里的名字
     let basePkg: String        // standard / guard 包名
-    let litePkg: String        // lite 包名
+    let litePkg: String        // lite 包名（无 Lite 时与 basePkg 相同）
     let mainBase: String       // standard 启动组件（pkg/comp）
     let mainLite: String       // lite 启动组件
     let guardSvc: String       // 无障碍守护组件
-    let guardVc: String        // 云端版本码
+    let icon: String           // 云端官方图标相对路径
+    let guardVc: String?       // 有独立 guard 变体包时填 versionCode（TCL/雷鸟锁桌面切换用）
+    let fixedVariant: String?  // 单包桌面固定用 standard
+    let hasLite: Bool          // 是否有 Android 4.x Lite 包
+    let hasOld: Bool           // QuietTV 是否有 Android 4.x old 包
+
+    /// 按体检结果选云端变体
+    func variant(sdk: Int, maker: String) -> String {
+        if let fixed = fixedVariant { return fixed }
+        let tclLike = maker.contains("tcl") || maker.contains("thunderbird") || maker.contains("雷鸟")
+        if tclLike && guardVc != nil { return "guard" }
+        if sdk > 0 && sdk <= 19 && hasLite { return "lite" }
+        if sdk > 0 && sdk <= 19 && hasOld { return "old" }
+        return "standard"
+    }
+
+    func itemId(_ v: String) -> String { "\(cloudId)-\(v)" }
+    func pkg(_ v: String) -> String { v == "lite" ? litePkg : basePkg }
+    func main(_ v: String) -> String { v == "lite" ? mainLite : mainBase }
+    func guardService(_ v: String) -> String {
+        if v == "lite" && cloudId == "halotv" {
+            return "app.halotv.launcher.lite/app.orchard.tv.lite.LiteHomeGuard"
+        }
+        return guardSvc
+    }
+    func displayName(_ v: String) -> String {
+        if v == "guard" && cloudId == "acplus" { return "AC+ TV 桌面（NoHome 守护版）" }
+        if v == "old" { return "\(brand) · 老系统版" }
+        if v == "lite" { return "\(brand) Lite" }
+        if v == "guard" { return "\(brand) 守护版" }
+        return "\(brand) 桌面"
+    }
 
     static let aerial = LauncherSpec(
         cloudId: "aerial", brand: "Aerial",
@@ -18,7 +49,8 @@ struct LauncherSpec {
         mainBase: "app.orchard.tv/app.orchard.tv.MainActivity",
         mainLite: "app.orchard.tv.lite/app.orchard.tv.lite.HomeActivity",
         guardSvc: "app.orchard.tv/app.orchard.tv.guard.HomeGuardService",
-        guardVc: "146")
+        icon: "icons/aerial.png", guardVc: "146", fixedVariant: nil,
+        hasLite: true, hasOld: false)
 
     static let halo = LauncherSpec(
         cloudId: "halotv", brand: "Halo",
@@ -26,7 +58,37 @@ struct LauncherSpec {
         mainBase: "app.halotv.launcher/app.orchard.tv.MainActivity",
         mainLite: "app.halotv.launcher.lite/app.orchard.tv.lite.HomeActivity",
         guardSvc: "app.halotv.launcher/app.orchard.tv.guard.HomeGuardService",
-        guardVc: "315")
+        icon: "icons/halo.png", guardVc: "315", fixedVariant: nil,
+        hasLite: true, hasOld: false)
+
+    static let acplus = LauncherSpec(
+        cloudId: "acplus", brand: "AC+ TV",
+        basePkg: "com.acplus.tv", litePkg: "com.acplus.tv",
+        mainBase: "com.acplus.tv/com.acplus.tv.MainActivity",
+        mainLite: "com.acplus.tv/com.acplus.tv.MainActivity",
+        guardSvc: "com.acplus.tv/com.acplus.tv.guard.HomeGuardService",
+        icon: "icons/acplus.png", guardVc: "515736", fixedVariant: nil,
+        hasLite: false, hasOld: false)
+
+    static let quiettv = LauncherSpec(
+        cloudId: "quiettv", brand: "Quiet TV",
+        basePkg: "home.quiet.tv", litePkg: "home.quiet.tv",
+        mainBase: "home.quiet.tv/home.quiet.tv.HomeActivity",
+        mainLite: "home.quiet.tv/home.quiet.tv.HomeActivity",
+        guardSvc: "home.quiet.tv/home.quiet.tv.HomeGuardService",
+        icon: "icons/quiettv.png", guardVc: nil, fixedVariant: nil,
+        hasLite: false, hasOld: true)
+
+    static let gentv = LauncherSpec(
+        cloudId: "gentv", brand: "GenTV",
+        basePkg: "com.gentv.tv", litePkg: "com.gentv.tv",
+        mainBase: "com.gentv.tv/com.gentv.tv.MainActivity",
+        mainLite: "com.gentv.tv/com.gentv.tv.MainActivity",
+        guardSvc: "com.gentv.tv/com.gentv.tv.HomeKeyService",
+        icon: "icons/gentv.png", guardVc: nil, fixedVariant: "standard",
+        hasLite: false, hasOld: false)
+
+    static let all: [LauncherSpec] = [.aerial, .halo, .acplus, .quiettv, .gentv]
 }
 
 enum InstallError: LocalizedError {
@@ -62,7 +124,6 @@ final class LauncherInstaller {
         var manufacturer = ""
         var model = ""
         var reason = ""
-        var key = "standard"
 
         var line: String {
             "Android \(sdk > 0 ? "SDK \(sdk)" : "版本未知") · \(manufacturer) \(model)（\(reason)）"
@@ -78,15 +139,7 @@ final class LauncherInstaller {
         p.sdk = Int(sdkStr) ?? 0
         p.manufacturer = await line("getprop ro.product.manufacturer")
         p.model = await line("getprop ro.product.model")
-
-        let maker = (p.manufacturer + " " + p.model).lowercased()
-        if p.sdk > 0 && p.sdk <= 19 {
-            p.key = "lite"; p.reason = "Android 4.x 只能用 Lite"
-        } else if maker.contains("tcl") || maker.contains("thunderbird") || maker.contains("雷鸟") {
-            p.key = "guard"; p.reason = "TCL/雷鸟固件拒装声明桌面的包，用守护版"
-        } else {
-            p.key = "standard"; p.reason = "通用机型用完整版"
-        }
+        p.reason = p.sdk > 0 ? "SDK \(p.sdk)" : "版本未知"
         return p
     }
 
@@ -97,10 +150,11 @@ final class LauncherInstaller {
         say("● 装前体检")
         let p = await probe()
         say("  " + p.line)
-        let variant = p.key
-        let pkg = variant == "lite" ? spec.litePkg : spec.basePkg
-        let comp = variant == "lite" ? spec.mainLite : spec.mainBase
-        let name = spec.brand + (variant == "standard" ? " 完整版" : variant == "guard" ? " 守护版" : " Lite")
+        let maker = (p.manufacturer + " " + p.model).lowercased()
+        let variant = spec.variant(sdk: p.sdk, maker: maker)
+        let pkg = spec.pkg(variant)
+        let comp = spec.main(variant)
+        let name = spec.displayName(variant)
         say("→ 这台电视自动用：" + name)
 
         // 云端取包
@@ -112,7 +166,7 @@ final class LauncherInstaller {
             say("✗ 云端清单没拿到：" + error.localizedDescription)
             throw error
         }
-        let id = "\(spec.cloudId)-\(variant)"
+        let id = spec.itemId(variant)
         guard let item = items.first(where: { $0.id == id }) else {
             throw CloudError.itemNotFound(id)
         }
@@ -185,7 +239,7 @@ final class LauncherInstaller {
         } else {
             // 没接管住 → 开自带守护兜底
             say("· 默认桌面没顶住，开桌面自带守护兜底…")
-            _ = try? await manager.shell("settings put secure enabled_accessibility_services " + spec.guardSvc)
+            _ = try? await manager.shell("settings put secure enabled_accessibility_services " + spec.guardService(variant))
             _ = try? await manager.shell("settings put secure accessibility_enabled 1")
             say("→ 守护已开。仍不行就去电视「设置→默认应用→主屏幕」手选「\(spec.brand)」")
         }

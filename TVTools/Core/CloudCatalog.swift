@@ -10,19 +10,27 @@ struct CloudItem: Codable, Identifiable {
     let size: Int64
     let apk: String
     let desc: String
+    let icon: String
+    let panUrl: String
+    let panPwd: String
 
-    enum CodingKeys: String, CodingKey { case id, name, ver, pkg, tag, size, apk, desc }
+    enum CodingKeys: String, CodingKey {
+        case id, name, ver, pkg, tag, size, apk, desc, icon, panUrl, panPwd
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id   = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
-        ver  = try c.decodeIfPresent(String.self, forKey: .ver) ?? ""
-        pkg  = try c.decodeIfPresent(String.self, forKey: .pkg) ?? ""
-        tag  = try c.decodeIfPresent(String.self, forKey: .tag) ?? ""
-        size = try c.decodeIfPresent(Int64.self, forKey: .size) ?? 0
-        apk  = try c.decodeIfPresent(String.self, forKey: .apk) ?? ""
-        desc = try c.decodeIfPresent(String.self, forKey: .desc) ?? ""
+        id     = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        name   = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        ver    = try c.decodeIfPresent(String.self, forKey: .ver) ?? ""
+        pkg    = try c.decodeIfPresent(String.self, forKey: .pkg) ?? ""
+        tag    = try c.decodeIfPresent(String.self, forKey: .tag) ?? ""
+        size   = try c.decodeIfPresent(Int64.self, forKey: .size) ?? 0
+        apk    = try c.decodeIfPresent(String.self, forKey: .apk) ?? ""
+        desc   = try c.decodeIfPresent(String.self, forKey: .desc) ?? ""
+        icon   = try c.decodeIfPresent(String.self, forKey: .icon) ?? ""
+        panUrl = try c.decodeIfPresent(String.self, forKey: .panUrl) ?? ""
+        panPwd = try c.decodeIfPresent(String.self, forKey: .panPwd) ?? ""
     }
 }
 
@@ -63,6 +71,19 @@ enum CloudCatalog {
 
     static func apkURL(_ lib: String, apk: String) -> URL {
         URL(string: "\(base)/\(lib)/\(apk)?sharecode=\(share)")!
+    }
+
+    /// 云端官方图标（相对路径默认按 desktop/ 解析，如 icons/aerial.png）
+    static func iconURL(_ icon: String, lib: String = "desktop") -> URL? {
+        guard !icon.isEmpty else { return nil }
+        let s = icon.hasPrefix("http") ? icon : "\(base)/\(lib)/\(icon)"
+        return URL(string: s + (s.contains("?") ? "&" : "?") + "sharecode=\(share)")
+    }
+
+    /// 外部网盘直达链接（不追加站点口令）
+    static func externalURL(_ s: String) -> URL? {
+        guard !s.isEmpty else { return nil }
+        return URL(string: s)
     }
 
     static func fetch(_ lib: String) async throws -> [CloudItem] {
